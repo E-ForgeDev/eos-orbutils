@@ -2,7 +2,7 @@
 //! small transparent Back window. The bar waits for our DESKTOP-READY line
 //! before it spawns `background` — orbital keeps creation order among Back
 //! windows (earlier = closer to the viewer), so the icons always sit above
-//! the animated wallpaper.
+//! the wallpaper.
 
 #[allow(dead_code)]
 mod package;
@@ -26,12 +26,11 @@ use orbfont::Font;
 use redox_log::{OutputBuilder, RedoxLogger};
 
 use package::{Icon, IconSource};
-use theme::TEXT_COLOR;
+use theme::{BAR_HIGHLIGHT_COLOR, TEXT_COLOR};
 
-const HIGHLIGHT_FILL: Color = Color::rgba(229, 9, 20, 46);
-const HIGHLIGHT_BORDER: Color = Color::rgba(229, 9, 20, 140);
+const HIGHLIGHT_FILL: Color = Color::rgba(234, 177, 92, 46);
+const HIGHLIGHT_BORDER: Color = Color::rgba(234, 177, 92, 140);
 const SHADOW_COLOR: Color = Color::rgba(0, 0, 0, 200);
-const PLACEHOLDER_FILL: Color = Color::rgba(96, 10, 16, 255);
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 enum Action {
@@ -199,7 +198,13 @@ fn draw(window: &mut Window, font: &Font, entries: &mut [Entry], rows: usize, se
         } else {
             // placeholder tile with the entry's initial
             let px = x0 + (cw - icon_size()) / 2;
-            window.rect(px, iy, icon_size() as u32, icon_size() as u32, PLACEHOLDER_FILL);
+            window.rect(
+                px,
+                iy,
+                icon_size() as u32,
+                icon_size() as u32,
+                BAR_HIGHLIGHT_COLOR,
+            );
             if let Some(letter) = entry.name.chars().next() {
                 let glyph: String = letter.to_uppercase().collect();
                 let text = font.render(&glyph, (icon_size() / 2) as f32);
@@ -216,7 +221,7 @@ fn draw(window: &mut Window, font: &Font, entries: &mut [Entry], rows: usize, se
         let text = font.render(&label, font_size() as f32);
         let tx = x0 + (cw - text.width() as i32) / 2;
         let ty = y0 + cell_pad() + icon_size() + cell_pad() / 2;
-        // 1px shadow keeps captions readable over bright smoke
+        // 1px shadow keeps captions readable over a bright wallpaper
         text.draw(window, tx + 1, ty + 1, SHADOW_COLOR);
         text.draw(window, tx, ty, TEXT_COLOR);
     }
@@ -241,7 +246,7 @@ fn main() {
 
     let mut entries = desktop_entries();
 
-    let usable_h = ((display_h as i32) * 7) / 10;
+    let usable_h = display_h as i32 - top_bar_height() - dock_reserve() - 2 * cell_pad();
     let max_rows = ((usable_h - 2 * cell_pad()) / cell_height()).max(1) as usize;
     let rows = max_rows.min(entries.len().max(1));
     let max_cols = (((display_w as i32) - 4 * cell_pad()) / cell_width()).max(1) as usize;
@@ -257,7 +262,7 @@ fn main() {
 
     let mut window = Window::new_flags(
         2 * cell_pad(),
-        2 * cell_pad(),
+        top_bar_height() + 2 * cell_pad(),
         (cols as i32 * cell_width()) as u32,
         (rows as i32 * cell_height()) as u32,
         "",

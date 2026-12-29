@@ -102,7 +102,7 @@ fn find_background() -> String {
         _ => (),
     }
 
-    "/usr/share/ui/background.jpg".to_string()
+    "/usr/share/ui/background.png".to_string()
 }
 
 /// returns the cache path and cache hash
@@ -294,7 +294,9 @@ fn get_display_rects() -> Result<Vec<DisplayRect>, String> {
     Ok(display_rects)
 }
 
-// ===== E-OS Crimson: animated smoke & sparks over the wallpaper =====
+// ===== Optional animated smoke & sparks over the wallpaper =====
+//
+// Off by default; `background <image> <mode> smoke` turns it on.
 //
 // Software rendering budget: sprites are pre-rendered per (color, size, alpha
 // level). Slow smoke advances at half the frame rate (15 Hz), fast sparks at
@@ -304,6 +306,8 @@ fn get_display_rects() -> Result<Vec<DisplayRect>, String> {
 // bounded by the smoke band (lower ~60% of the screen at 15 Hz), never the
 // full window per frame.
 
+const BACKDROP: Color = Color::rgb(0x1B, 0x1F, 0x27);
+const IDLE_POLL: Duration = Duration::from_millis(250);
 const FRAME_MS: u64 = 33; // ~30 fps
 const FRAME_DT: f32 = 0.033;
 const SMOKE_DT: f32 = 0.0667; // smoke advances every second frame
@@ -642,7 +646,7 @@ impl DisplayState {
     fn rebuild(&mut self, path: &str, mode: BackgroundMode, should_cache: bool) {
         let w = self.width as u32;
         let h = self.height as u32;
-        let mut base = vec![Color::rgb(4, 2, 2); (w * h) as usize];
+        let mut base = vec![BACKDROP; (w * h) as usize];
         match scale_and_cache(path, mode, w, h, should_cache) {
             Ok(img) => {
                 let iw = img.width();
@@ -675,9 +679,8 @@ impl DisplayState {
         self.window.sync();
     }
 
-    /// One animation frame: apply pending resize, restore dirty tiles from the
-    /// base image, advance the simulation, blend sprites, send merged damage.
-    fn step(&mut self, bank: &SpriteBank, path: &str, mode: BackgroundMode) {
+    /// Apply a pending resize, if there is one.
+    fn rebuild_pending(&mut self, path: &str, mode: BackgroundMode) {
         if let Some((w, h)) = self.pending.take() {
             self.width = w as i32;
             self.height = h as i32;
@@ -685,6 +688,12 @@ impl DisplayState {
             self.cache_once = false;
             self.rebuild(path, mode, cache);
         }
+    }
+
+    /// One animation frame: apply pending resize, restore dirty tiles from the
+    /// base image, advance the simulation, blend sprites, send merged damage.
+    fn step(&mut self, bank: &SpriteBank, path: &str, mode: BackgroundMode) {
+        self.rebuild_pending(path, mode);
         if self.base.is_empty() {
             return;
         }
@@ -815,6 +824,8 @@ fn main() {
 
     let mode = BackgroundMode::from_str(&args.next().unwrap_or_default());
 
+    let animated = args.next().as_deref() == Some("smoke");
+
     let bank = SpriteBank::new();
 
     let seed = SystemTime::now()
@@ -829,7 +840,7 @@ fn main() {
         .into_iter()
         .enumerate()
     {
-        let window = Window::new_flags(
+        let mut window = Window::new_flags(
             display.x,
             display.y,
             display.width,
@@ -843,6 +854,10 @@ fn main() {
             ],
         )
         .unwrap();
+
+        // Decoding the wallpaper takes a moment; do not leave the screen black for it.
+        window.set(BACKDROP);
+        window.sync();
 
         displays.push(DisplayState {
             window,
@@ -865,16 +880,27 @@ fn main() {
     // First frame draws the wallpaper; the warmup develops the smoke field so
     // the desktop never starts empty.
     for display in displays.iter_mut() {
-        display.step(&bank, &path, mode);
-        display.warmup(500);
-        display.step(&bank, &path, mode);
+        display.rebuild_pending(&path, mode);
+        if animated {
+            display.warmup(500);
+            display.step(&bank, &path, mode);
+        }
     }
 
     if let Err(err) = remove_unused_cache() {
         warn!("Unable to clear background cache {:?}", err);
     }
 
-    warn!("E-OS animated background: frame loop start");
+    // A still wallpaper only has to follow resizes.
+    while !animated {
+        for display in displays.iter_mut() {
+            display.on_window_event();
+            if display.pending.is_some() {
+                display.rebuild_pending(&path, mode);
+            }
+        }
+        thread::sleep(IDLE_POLL);
+    }
 
     // Plain frame loop: async windows drain their events without blocking, so
     // one sleep paces both the simulation and input handling.

@@ -24,7 +24,10 @@ use orbclient::{Color, EventOption, Renderer, Window, WindowFlag, K_BKSP, K_ENTE
 use orbfont::Font;
 
 use package::{IconSource, Package};
-use theme::{BAR_COLOR, BAR_HIGHLIGHT_COLOR, TEXT_COLOR, TEXT_HIGHLIGHT_COLOR};
+use theme::{
+    panel, round_rect, ACCENT, BAR_COLOR, BAR_HIGHLIGHT_COLOR, LINE, MUTED, TEXT_COLOR,
+    TEXT_HIGHLIGHT_COLOR,
+};
 
 mod package;
 mod theme;
@@ -32,49 +35,74 @@ mod ui;
 
 pub use ui::*;
 
+/// Top of the menu's panel inside its window. The window is sized once for the longest
+/// list; a shorter one is drawn against the bottom edge so the menu stays by the dock.
+fn chooser_top(window_height: i32, header: i32, rows: usize) -> i32 {
+    (window_height - header - rows as i32 * icon_small_size()).max(0)
+}
+
 /// Draw the Start chooser: an optional search box (top-level menu only) followed
 /// by the package rows. `search` carries the live query so the box shows what's
 /// been typed; row `selected` is highlighted (its index is into `packages`, not
-/// counting the search-box header).
+/// counting the search-box header). `floating` is the Start menu: a rounded panel
+/// on a transparent window.
 fn draw_chooser(
     window: &mut Window,
     font: &Font,
-    packages: &mut Vec<Package>,
+    packages: &mut [Package],
     selected: i32,
     search: Option<&str>,
+    floating: bool,
 ) {
-    let w = window.width();
+    let (w, h) = (window.width() as i32, window.height() as i32);
     let isz = icon_small_size();
-
-    window.set(BAR_COLOR);
+    let pad = dock_pad();
+    let text_y = (isz - font_size()) / 2;
 
     let mut y = 0;
+    if floating {
+        let header = if search.is_some() { isz } else { 0 };
+        y = chooser_top(h, header, packages.len());
+        window.set(Color::rgba(0, 0, 0, 0));
+        panel(window, (0, y), (w, h - y), 2 * pad);
+    } else {
+        window.set(BAR_COLOR);
+    }
 
     // Search box header (top-level Start menu): filter the list as you type.
     if let Some(query) = search {
-        window.rect(0, y, w, isz as u32, BAR_HIGHLIGHT_COLOR);
-        let label = if query.is_empty() {
-            "Szukaj aplikacji…".to_string()
+        window.rect(pad, y + isz - 1, (w - 2 * pad) as u32, 1, LINE);
+        let (label, color) = if query.is_empty() {
+            ("Szukaj aplikacji…".to_string(), MUTED)
         } else {
-            format!("Szukaj: {query}_  ({} wyników)", packages.len())
+            (
+                format!("{query}_  (wyniki: {})", packages.len()),
+                TEXT_HIGHLIGHT_COLOR,
+            )
         };
         font.render(&label, font_size() as f32)
-            .draw(window, isz + 8, y + 8, TEXT_HIGHLIGHT_COLOR);
+            .draw(window, 2 * pad, y + text_y, color);
         y += isz;
     }
 
     for (i, package) in packages.iter_mut().enumerate() {
         if i as i32 == selected {
-            window.rect(0, y, w, isz as u32, BAR_HIGHLIGHT_COLOR);
+            round_rect(
+                window,
+                (pad / 2, y + 1),
+                (w - pad, isz - 2),
+                pad,
+                BAR_HIGHLIGHT_COLOR,
+            );
         }
 
         let image = package.icon_small.image();
-        window.image(0, y, image.width(), image.height(), image.data());
+        window.image(pad, y, image.width(), image.height(), image.data());
 
         font.render(&package.name, font_size() as f32).draw(
             window,
-            isz + 8,
-            y + 8,
+            isz + 2 * pad,
+            y + text_y,
             if i as i32 == selected {
                 TEXT_HIGHLIGHT_COLOR
             } else {
@@ -147,6 +175,54 @@ fn civil_from_epoch(secs: i64) -> (i64, u32, u32, u32, u32) {
     (y, m, d, hour, min)
 }
 
+/// The clock as the top bar shows it, for example `29 grudnia, 03:31`.
+fn clock_text(month: u32, day: u32, hour: u32, min: u32) -> String {
+    const MONTHS: [&str; 12] = [
+        "stycznia",
+        "lutego",
+        "marca",
+        "kwietnia",
+        "maja",
+        "czerwca",
+        "lipca",
+        "sierpnia",
+        "września",
+        "października",
+        "listopada",
+        "grudnia",
+    ];
+    let name = MONTHS[(month.clamp(1, 12) - 1) as usize];
+    format!("{day} {name}, {hour:02}:{min:02}")
+}
+
+/// Width of a dock with `slots` icons.
+fn dock_width(slots: usize) -> i32 {
+    dock_pad() + slots as i32 * (icon_size() + dock_pad())
+}
+
+/// Left edge of dock icon number `slot`.
+fn slot_x(slot: usize) -> i32 {
+    dock_pad() + slot as i32 * (icon_size() + dock_pad())
+}
+
+/// The dock icon under `(x, y)`, or -1.
+fn slot_at(x: i32, y: i32, slots: usize) -> i32 {
+    if y < 0 || y >= dock_height() {
+        return -1;
+    }
+    (0..slots)
+        .find(|&slot| x >= slot_x(slot) && x < slot_x(slot) + icon_size())
+        .map_or(-1, |slot| slot as i32)
+}
+
+/// Repaint every opaque-enough pixel in `color`, keeping its alpha.
+fn tint(icon: &mut Image, color: Color) {
+    for pixel in icon.data_mut() {
+        *pixel = Color::rgba(color.r(), color.g(), color.b(), pixel.a());
+    }
+}
+
+/// The dock (centred, along the bottom edge) and the bar along the top edge.
 struct Bar {
     children: Vec<(String, Child)>,
     packages: Vec<Package>,
@@ -159,19 +235,18 @@ struct Bar {
     font: Font,
     width: u32,
     height: u32,
+    /// The dock. Slot 0 is Start, slots 1..=n are the applications.
     window: Window,
+    top_window: Window,
     selected: i32,
     selected_window: Window,
     time: String,
-    /// The tray's clickable x-span `(left, right)`, recomputed each draw.
+    /// The tray's clickable x-span `(left, right)` in the top bar.
     tray_region: (i32, i32),
 }
 
 impl Bar {
     fn new(width: u32, height: u32) -> Bar {
-        // E-OS: float the bar with side/bottom margins + rounded corners.
-        let margin = (icon_size() / 2).max(10);
-        let bar_width = width.saturating_sub((margin * 2) as u32);
         let all_packages = get_packages();
         // A flat copy of every app before the category split, for search.
         let all_apps = all_packages.clone();
@@ -236,165 +311,198 @@ impl Bar {
             package
         });
 
-        Bar {
+        let flags = [
+            WindowFlag::Async,
+            WindowFlag::Borderless,
+            WindowFlag::Transparent,
+        ];
+        let open = |w: i32, h: i32| {
+            Window::new_flags(0, height as i32, w as u32, h as u32, "", &flags)
+                .expect("launcher: failed to open window")
+        };
+        let dock_w = dock_width(root_packages.len() + 1);
+
+        let tray = ["net", "vol", "set"]
+            .iter()
+            .map(|name| {
+                let path = format!("{}/icons/status/tray-{}.png", UI_PATH, name);
+                let size = (top_bar_height() * 9 / 16) as u32;
+                let mut icon = Image::from_path(path).ok()?.resize(
+                    size,
+                    size,
+                    orbclient::image::ResizeType::Lanczos3,
+                );
+                tint(&mut icon, TEXT_COLOR);
+                Some(icon)
+            })
+            .collect();
+
+        let mut bar = Bar {
             children: Vec::new(),
             packages: root_packages,
             start: load_icon(&format!("{}/icons/places/start-here.png", UI_PATH)),
-            tray: vec![
-                load_icon_small(&format!("{}/icons/status/tray-net.png", UI_PATH)),
-                load_icon_small(&format!("{}/icons/status/tray-vol.png", UI_PATH)),
-                load_icon_small(&format!("{}/icons/status/tray-set.png", UI_PATH)),
-            ],
+            tray,
             start_packages,
             category_packages,
             all_apps,
             font: Font::find(Some("Sans"), None, None).unwrap(),
-            width: bar_width,
+            width,
             height,
-            window: Window::new_flags(
-                margin,
-                height as i32 - icon_size() - margin,
-                bar_width,
-                icon_size() as u32,
-                "",
-                &[
-                    WindowFlag::Async,
-                    WindowFlag::Borderless,
-                    WindowFlag::Transparent,
-                ],
-            )
-            .expect("launcher: failed to open window"),
+            window: open(dock_w, dock_height()),
+            top_window: open(width as i32, top_bar_height()),
             selected: -1,
-            selected_window: Window::new_flags(
-                0,
-                height as i32,
-                width,
-                (font_size() + 8) as u32,
-                "",
-                &[
-                    WindowFlag::Async,
-                    WindowFlag::Borderless,
-                    WindowFlag::Transparent,
-                ],
-            )
-            .expect("launcher: failed to open selected window"),
+            selected_window: open(chooser_width() as i32, font_size() + 2 * dock_pad()),
             time: String::new(),
             tray_region: (0, 0),
-        }
+        };
+        bar.place(width, height);
+        bar
     }
 
-    fn update_time(&mut self) {
+    /// Put both bars where they belong on a `width` x `height` screen.
+    fn place(&mut self, width: u32, height: u32) {
+        self.width = width;
+        self.height = height;
+        self.window.set_pos(
+            (width as i32 - self.window.width() as i32) / 2,
+            height as i32 - dock_height() - dock_pad(),
+        );
+        self.top_window.set_pos(0, 0);
+        self.top_window.set_size(width, top_bar_height() as u32);
+        self.hide_label();
+    }
+
+    fn slots(&self) -> usize {
+        self.packages.len() + 1
+    }
+
+    /// Park the name label below the screen.
+    fn hide_label(&mut self) {
+        self.selected_window.set_pos(0, self.height as i32);
+    }
+
+    /// Show the name of the icon under the pointer, centred above it.
+    fn show_label(&mut self, name: &str, slot: usize) {
+        let text = self.font.render(name, font_size() as f32);
+        let (w, h) = (
+            self.selected_window.width() as i32,
+            self.selected_window.height() as i32,
+        );
+        let label_w = (text.width() as i32 + 2 * dock_pad()).min(w);
+        let x = (w - label_w) / 2;
+        self.selected_window.set(Color::rgba(0, 0, 0, 0));
+        panel(&mut self.selected_window, (x, 0), (label_w, h), dock_pad());
+        text.draw(
+            &mut self.selected_window,
+            x + dock_pad(),
+            (h - text.height() as i32) / 2,
+            TEXT_COLOR,
+        );
+        self.selected_window.sync();
+        self.selected_window.set_pos(
+            self.window.x() + slot_x(slot) + icon_size() / 2 - w / 2,
+            self.window.y() - h - dock_pad(),
+        );
+    }
+
+    /// Read the clock; true when the text on the bar has to change.
+    fn update_time(&mut self) -> bool {
         let time = libredox::call::clock_gettime(flag::CLOCK_REALTIME)
             .expect("launcher: failed to read time");
 
         // Shift UTC by the configured offset so the bar reads LOCAL time, then
-        // break the epoch into a civil date (no chrono). Fixes the old bug where
-        // the clock showed raw UTC (`ts % 86400`) with no date and no zone.
-        let off = tz_offset_secs();
-        let (y, mo, d, h, mi) = civil_from_epoch(time.tv_sec + off);
-        let sign = if off < 0 { '-' } else { '+' };
-        let (oh, om) = (off.abs() / 3600, (off.abs() % 3600) / 60);
-        let zone = if om == 0 {
-            format!("UTC{sign}{oh}")
-        } else {
-            format!("UTC{sign}{oh}:{om:02}")
-        };
-        self.time = format!("{y:04}-{mo:02}-{d:02}  {h:02}:{mi:02}  {zone}");
+        // break the epoch into a civil date (no chrono).
+        let (_, month, day, hour, min) = civil_from_epoch(time.tv_sec + tz_offset_secs());
+        let text = clock_text(month, day, hour, min);
+        let changed = text != self.time;
+        self.time = text;
+        changed
     }
 
     fn draw(&mut self) {
-        // Floating rounded glass background (transparent outside the pill).
-        self.window.set(Color::rgba(0, 0, 0, 0));
-        self.window.rounded_rect(
-            0,
-            0,
-            self.width,
-            icon_size() as u32,
-            (icon_size() / 2) as u32,
-            true,
-            BAR_COLOR,
+        self.draw_top();
+        self.draw_dock();
+    }
+
+    /// The top bar: system name, clock in the middle, status tray on the right.
+    fn draw_top(&mut self) {
+        let (w, h) = (self.top_window.width() as i32, top_bar_height());
+        self.top_window.set(BAR_COLOR);
+        self.top_window.rect(0, h - 1, w as u32, 1, LINE);
+
+        let size = font_size() as f32;
+        let name = self.font.render("E-OS", size);
+        let ty = (h - name.height() as i32) / 2;
+        name.draw(&mut self.top_window, 2 * dock_pad(), ty, ACCENT);
+
+        let clock = self.font.render(&self.time, size);
+        let ty = (h - clock.height() as i32) / 2;
+        clock.draw(
+            &mut self.top_window,
+            (w - clock.width() as i32) / 2,
+            ty,
+            TEXT_COLOR,
         );
 
-        let mut y = 0;
+        let right = w - dock_pad();
+        let mut x = right;
+        for icon in self.tray.iter().rev().flatten() {
+            x -= icon.width() as i32;
+            let y = (h - icon.height() as i32) / 2;
+            self.top_window
+                .image(x, y, icon.width(), icon.height(), icon.data());
+            x -= dock_pad();
+        }
+        // A click on this span opens Settings.
+        self.tray_region = (x, right);
 
-        // App icons flow from the left (indices 1..=n; index 0 is the centered Start).
-        let mut x = 8;
-        for (idx, package) in self.packages.iter_mut().enumerate() {
-            let i = (idx + 1) as i32;
+        self.top_window.sync();
+    }
+
+    fn draw_dock(&mut self) {
+        self.window.set(Color::rgba(0, 0, 0, 0));
+        let size = (self.window.width() as i32, dock_height());
+        panel(&mut self.window, (0, 0), size, dock_height() / 3);
+
+        let y = dock_pad();
+        let half = dock_pad() / 2;
+        if self.selected >= 0 {
+            let side = icon_size() + 2 * half;
+            round_rect(
+                &mut self.window,
+                (slot_x(self.selected as usize) - half, y - half),
+                (side, side),
+                dock_pad() + half,
+                BAR_HIGHLIGHT_COLOR,
+            );
+        }
+
+        if let Some(start) = self.start.as_ref() {
+            self.window
+                .image(slot_x(0), y, start.width(), start.height(), start.data());
+        }
+
+        for (i, package) in self.packages.iter_mut().enumerate() {
+            let x = slot_x(i + 1);
             let image = package.icon.image();
-            if i == self.selected {
-                self.window.rect(
-                    x,
-                    y,
-                    image.width() as u32,
-                    image.height() as u32,
-                    BAR_HIGHLIGHT_COLOR,
-                );
-
-                self.selected_window.set(Color::rgba(0, 0, 0, 0));
-                let text = self.font.render(&package.name, font_size() as f32);
-                self.selected_window
-                    .rect(0, 0, text.width() + 8, text.height() + 8, BAR_COLOR);
-                text.draw(&mut self.selected_window, 4, 4, TEXT_HIGHLIGHT_COLOR);
-                self.selected_window.sync();
-                let sw_y = self.window.y() - self.selected_window.height() as i32 - 4;
-                self.selected_window.set_pos(self.window.x() + x, sw_y);
-            }
-
             self.window
                 .image(x, y, image.width(), image.height(), image.data());
 
-            let mut count = 0;
-            for (exec, _) in self.children.iter() {
-                if exec == &package.exec {
-                    count += 1;
-                }
+            // A dot under every application the dock has started.
+            if self.children.iter().any(|(exec, _)| exec == &package.exec) {
+                let dot = (half, half);
+                let at = (x + (icon_size() - dot.0) / 2, y + icon_size() + half / 2);
+                round_rect(&mut self.window, at, dot, half, ACCENT);
             }
-            if count > 0 {
-                self.window
-                    .rect(x + 4, y, image.width() - 8, 2, TEXT_HIGHLIGHT_COLOR);
-            }
-
-            x += image.width() as i32;
         }
-
-        // Start button — centered (index 0): the E-OS diamond mark.
-        if let Some(start) = self.start.as_ref() {
-            let sx = (self.width as i32 - start.width() as i32) / 2;
-            if 0 == self.selected {
-                self.window.rect(
-                    sx,
-                    y,
-                    start.width() as u32,
-                    start.height() as u32,
-                    BAR_HIGHLIGHT_COLOR,
-                );
-            }
-            self.window
-                .image(sx, y, start.width(), start.height(), start.data());
-        }
-
-        // Clock (far right): local date + time + zone, at 1× (the string is wider
-        // than the old bare "HH:MM", so 2× would crowd the tray).
-        let text = self.font.render(&self.time, font_size() as f32);
-        x = self.width as i32 - text.width() as i32 - 12;
-        y = (icon_size() - text.height() as i32) / 2;
-        text.draw(&mut self.window, x, y, TEXT_HIGHLIGHT_COLOR);
-
-        // System tray, right-to-left, to the left of the clock.
-        let mut tx = x - 14;
-        let ty = (icon_size() - icon_small_size()) / 2;
-        for icon in self.tray.iter().rev().flatten() {
-            tx -= icon.width() as i32;
-            self.window
-                .image(tx, ty, icon.width(), icon.height(), icon.data());
-            tx -= 8;
-        }
-        // Remember the tray's x-span so a click there can open Settings (the tray's
-        // exact position depends on the clock text width, computed above).
-        self.tray_region = (tx, x - 14);
 
         self.window.sync();
+
+        if self.selected > 0 {
+            let slot = self.selected as usize;
+            let name = self.packages[slot - 1].name.clone();
+            self.show_label(&name, slot);
+        }
     }
 
     fn start_window(&mut self, category_opt: Option<&String>) -> Option<String> {
@@ -406,23 +514,28 @@ impl Bar {
             Some(category) => self.category_packages.get(category)?.clone(),
             None => self.start_packages.clone(),
         };
-        let all_apps: Vec<Package> = if searchable {
-            self.all_apps.clone()
+        let all_apps: &mut [Package] = if searchable {
+            &mut self.all_apps
         } else {
-            Vec::new()
+            &mut []
         };
+        let app_count = all_apps.len();
 
         // Empty query → the category/level list; non-empty → every app whose name
         // contains the query (case-insensitive).
-        let build_view = |query: &str| -> Vec<Package> {
+        let mut build_view = |query: &str| -> Vec<Package> {
             if !searchable || query.is_empty() {
                 level.clone()
             } else {
                 let q = query.to_lowercase();
                 all_apps
-                    .iter()
+                    .iter_mut()
                     .filter(|p| p.name.to_lowercase().contains(&q))
-                    .cloned()
+                    .map(|p| {
+                        // Load into the original, so the next keystroke finds it ready.
+                        p.icon_small.image();
+                        p.clone()
+                    })
                     .collect()
             }
         };
@@ -435,17 +548,20 @@ impl Bar {
         // `header_h` offsets hit-testing past the search box.
         let header_h = if searchable { icon_small_size() } else { 0 };
         let body_rows = if searchable {
-            all_apps.len().max(level.len())
+            app_count.max(level.len())
         } else {
             level.len()
         };
-        let h = (header_h + body_rows as i32 * icon_small_size()).max(icon_small_size());
+        let room = self.height as i32 - top_bar_height() - dock_reserve() - dock_pad();
+        let h = (header_h + body_rows as i32 * icon_small_size())
+            .min(room)
+            .max(icon_small_size());
 
         let mut query = String::new();
         let mut view = build_view(&query);
         let mut start_window = Window::new_flags(
-            0,
-            self.height as i32 - icon_size() - h,
+            self.window.x(),
+            self.window.y() - dock_pad() - h,
             chooser_width(),
             h as u32,
             "Start",
@@ -462,7 +578,12 @@ impl Bar {
             &self.font,
             &mut view,
             selected,
-            if searchable { Some(query.as_str()) } else { None },
+            if searchable {
+                Some(query.as_str())
+            } else {
+                None
+            },
+            true,
         );
         'start_choosing: loop {
             for event in start_window.events() {
@@ -526,15 +647,20 @@ impl Bar {
                         &self.font,
                         &mut view,
                         selected,
-                        if searchable { Some(query.as_str()) } else { None },
+                        if searchable {
+                            Some(query.as_str())
+                        } else {
+                            None
+                        },
+                        true,
                     );
                     continue;
                 }
 
                 if redraw {
-                    // Rows begin below the top-anchored search-box header.
+                    // Rows begin below the search-box header.
                     let mut now_selected = -1;
-                    let mut y = header_h;
+                    let mut y = chooser_top(h, header_h, view.len()) + header_h;
                     for j in 0..view.len() {
                         if mouse_y >= y && mouse_y < y + icon_small_size() {
                             now_selected = j as i32;
@@ -549,12 +675,17 @@ impl Bar {
                             &self.font,
                             &mut view,
                             selected,
-                            if searchable { Some(query.as_str()) } else { None },
+                            if searchable {
+                                Some(query.as_str())
+                            } else {
+                                None
+                            },
+                            true,
                         );
                     }
 
                     if mouse_left && !last_mouse_left {
-                        let mut y = header_h;
+                        let mut y = chooser_top(h, header_h, view.len()) + header_h;
                         for package_i in 0..view.len() {
                             if mouse_y >= y && mouse_y < y + icon_small_size() {
                                 return Some(view[package_i].exec.to_string());
@@ -575,8 +706,7 @@ impl Bar {
             Some(mut command) => match command.spawn() {
                 Ok(child) => {
                     self.children.push((exec, child));
-                    //TODO: should redraw be done here?
-                    self.draw();
+                    self.draw_dock();
                 }
                 Err(err) => error!("failed to spawn {}: {}", exec, err),
             },
@@ -634,6 +764,7 @@ fn bar_main(width: u32, height: u32) -> io::Result<()> {
         enum Event {
             Time,
             Window,
+            Top,
         }
     }
     let event_queue = EventQueue::<Event>::new().expect("launcher: failed to create event queue");
@@ -653,14 +784,26 @@ fn bar_main(width: u32, height: u32) -> io::Result<()> {
             Event::Window,
             event::EventFlags::READ,
         )
-        .expect("launcher: failed to subscribe to timer");
+        .expect("launcher: failed to subscribe to the dock");
+    event_queue
+        .subscribe(
+            bar.top_window.as_raw_fd() as usize,
+            Event::Top,
+            event::EventFlags::READ,
+        )
+        .expect("launcher: failed to subscribe to the top bar");
 
     let mut mouse_x = -1;
     let mut mouse_y = -1;
     let mut mouse_left = false;
     let mut last_mouse_left = false;
+    let mut top_x = -1;
+    let mut top_left = false;
 
-    let all_events = [Event::Time, Event::Window].into_iter();
+    bar.update_time();
+    bar.draw();
+
+    let all_events = [Event::Time, Event::Window, Event::Top].into_iter();
 
     'events: for event in all_events
         .chain(event_queue.map(|e| e.expect("launcher: failed to get next event").user_data))
@@ -672,6 +815,7 @@ fn bar_main(width: u32, height: u32) -> io::Result<()> {
                     continue;
                 }
 
+                let mut children_changed = false;
                 let mut i = 0;
                 while i < bar.children.len() {
                     let remove = match bar.children[i].1.try_wait() {
@@ -697,6 +841,7 @@ fn bar_main(width: u32, height: u32) -> io::Result<()> {
                     };
                     if remove {
                         bar.children.remove(i);
+                        children_changed = true;
                     } else {
                         i += 1;
                     }
@@ -710,8 +855,17 @@ fn bar_main(width: u32, height: u32) -> io::Result<()> {
                     }
                 }
 
-                bar.update_time();
-                bar.draw();
+                if bar.update_time() {
+                    bar.draw_top();
+                }
+                if children_changed {
+                    bar.draw_dock();
+                }
+                // Finding and rendering an icon is slow, so get the search results'
+                // icons ready one per tick instead of all on the first keystroke.
+                if let Some(app) = bar.all_apps.iter_mut().find(|a| !a.icon_small.is_loaded()) {
+                    app.icon_small.image();
+                }
 
                 match libredox::data::timespec_from_mut_bytes(&mut time_buf) {
                     time => {
@@ -767,15 +921,9 @@ fn bar_main(width: u32, height: u32) -> io::Result<()> {
                             true
                         }
                         EventOption::Screen(screen_event) => {
-                            bar.width = screen_event.width;
-                            bar.height = screen_event.height;
-                            bar.window
-                                .set_pos(0, screen_event.height as i32 - icon_size());
-                            bar.window.set_size(screen_event.width, icon_size() as u32);
-                            bar.selected = -2; // Force bar redraw
-                            bar.selected_window.set_pos(0, screen_event.height as i32);
-                            bar.selected_window
-                                .set_size(screen_event.width, (font_size() + 8) as u32);
+                            bar.place(screen_event.width, screen_event.height);
+                            bar.selected = -1;
+                            bar.draw();
                             true
                         }
                         EventOption::Hover(hover_event) => {
@@ -792,40 +940,11 @@ fn bar_main(width: u32, height: u32) -> io::Result<()> {
                     };
 
                     if redraw {
-                        let mut now_selected = -1;
-
-                        {
-                            let y = 0;
-                            // App icons from the left (indices 1..=n).
-                            let mut x = 8;
-                            for (idx, package) in bar.packages.iter_mut().enumerate() {
-                                let i = (idx + 1) as i32;
-                                let image = package.icon.image();
-                                if mouse_y >= y
-                                    && mouse_x >= x
-                                    && mouse_x < x + image.width() as i32
-                                {
-                                    now_selected = i;
-                                }
-                                x += image.width() as i32;
-                            }
-                            // Centered Start (index 0).
-                            if let Some(start) = bar.start.as_ref() {
-                                let sx = (bar.width as i32 - start.width() as i32) / 2;
-                                if mouse_y >= y
-                                    && mouse_x >= sx
-                                    && mouse_x < sx + start.width() as i32
-                                {
-                                    now_selected = 0;
-                                }
-                            }
-                        }
-
+                        let now_selected = slot_at(mouse_x, mouse_y, bar.slots());
                         if now_selected != bar.selected {
                             bar.selected = now_selected;
-                            let sw_y = bar.height as i32;
-                            bar.selected_window.set_pos(0, sw_y);
-                            bar.draw();
+                            bar.hide_label();
+                            bar.draw_dock();
                         }
 
                         if mouse_left && !last_mouse_left {
@@ -858,15 +977,26 @@ fn bar_main(width: u32, height: u32) -> io::Result<()> {
                                 }
                                 i += 1;
                             }
-
-                            // Clicking the status tray (net / volume / settings, far
-                            // right) opens Settings — the tray was dead pixels before.
-                            if mouse_x >= bar.tray_region.0 && mouse_x < bar.tray_region.1 {
-                                bar.spawn("eos-settings".to_string());
-                            }
                         }
 
                         last_mouse_left = mouse_left;
+                    }
+                }
+            }
+            Event::Top => {
+                for event in bar.top_window.events() {
+                    match event.to_option() {
+                        EventOption::Mouse(mouse_event) => top_x = mouse_event.x,
+                        EventOption::Button(button_event) => {
+                            // Clicking the status tray opens Settings.
+                            let pressed = button_event.left && !top_left;
+                            top_left = button_event.left;
+                            if pressed && top_x >= bar.tray_region.0 && top_x < bar.tray_region.1 {
+                                bar.spawn("eos-settings".to_string());
+                            }
+                        }
+                        EventOption::Quit(_) => break 'events,
+                        _ => (),
                     }
                 }
             }
@@ -930,7 +1060,7 @@ fn chooser_main(paths: env::Args) {
             let mut mouse_left = false;
             let mut last_mouse_left = false;
 
-            draw_chooser(&mut window, &font, &mut packages, selected, None);
+            draw_chooser(&mut window, &font, &mut packages, selected, None, false);
             'choosing: loop {
                 for event in window.events() {
                     let redraw = match event.to_option() {
@@ -959,7 +1089,7 @@ fn chooser_main(paths: env::Args) {
 
                         if now_selected != selected {
                             selected = now_selected;
-                            draw_chooser(&mut window, &font, &mut packages, selected, None);
+                            draw_chooser(&mut window, &font, &mut packages, selected, None, false);
                         }
 
                         if !mouse_left && last_mouse_left {
@@ -1013,4 +1143,33 @@ fn main() -> Result<(), String> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_uses_the_genitive_month() {
+        assert_eq!(clock_text(12, 29, 3, 31), "29 grudnia, 03:31");
+        assert_eq!(clock_text(1, 1, 0, 5), "1 stycznia, 00:05");
+    }
+
+    #[test]
+    fn every_dock_icon_is_hit_and_the_gaps_are_not() {
+        for slot in 0..6 {
+            assert_eq!(slot_at(slot_x(slot), 10, 6), slot as i32);
+            assert_eq!(slot_at(slot_x(slot) + icon_size() - 1, 10, 6), slot as i32);
+            assert_eq!(slot_at(slot_x(slot) + icon_size(), 10, 6), -1);
+        }
+        assert_eq!(slot_at(slot_x(6), 10, 6), -1);
+        assert_eq!(slot_at(slot_x(0), dock_height(), 6), -1);
+        assert_eq!(slot_x(5) + icon_size() + dock_pad(), dock_width(6));
+    }
+
+    #[test]
+    fn short_menus_sit_at_the_bottom_and_long_ones_never_start_above_the_window() {
+        assert_eq!(chooser_top(640, 32, 3), 640 - 4 * icon_small_size());
+        assert_eq!(chooser_top(100, 32, 30), 0);
+    }
 }

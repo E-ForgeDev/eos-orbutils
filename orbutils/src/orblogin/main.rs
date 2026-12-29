@@ -14,6 +14,14 @@ use redox_users::{All, AllUsers, Config};
 
 mod keymap;
 
+// The Grafit palette, as in `launcher/src/theme.rs`.
+const PANEL: Color = Color::rgb(0x26, 0x2C, 0x37);
+const FIELD: Color = Color::rgb(0x1B, 0x1F, 0x27);
+const LINE: Color = Color::rgb(0x41, 0x4B, 0x5B);
+const ACCENT: Color = Color::rgb(0xEA, 0xB1, 0x5C);
+/// Text on an `ACCENT` background.
+const ON_ACCENT: Color = Color::rgb(0x12, 0x18, 0x1D);
+
 #[derive(Clone, Copy)]
 enum BackgroundMode {
     /// Do not resize the image, just center it
@@ -296,9 +304,9 @@ fn login_window(
     let btn_inner_w = (btn_size_i - 4 * s_i) as u32;
     let btn_inner_h = (btn_size_i - 4 * s_i) as u32;
     let btn_text_offset_y = 6 * s_i;
-    let btn_color_inactive = Color::rgb(120, 12, 12);
-    let btn_color_active = Color::rgb(180, 24, 24);
-    let btn_border_color = Color::rgb(45, 8, 8);
+    let btn_color_inactive = PANEL;
+    let btn_color_active = LINE;
+    let btn_border_color = LINE;
     let item_height_u = 28 * s_u;
     let item_height_i = 28 * s_i;
     let menu_width_u = 150 * s_u;
@@ -375,7 +383,7 @@ fn login_window(
 
             let x = (window.width() as i32 - 216 * s_i) / 2;
             let y = (window.height() as i32 - 164 * s_i) / 2;
-            window.rect(x, y, 216 * s_u, 164 * s_u, Color::rgba(0, 0, 0, 128));
+            window.rect(x, y, 216 * s_u, 164 * s_u, PANEL);
 
             font.render(
                 match mode {
@@ -414,13 +422,9 @@ fn login_window(
             let active = if failure {
                 Color::rgb(255, 0, 0)
             } else {
-                Color::rgb(255, 255, 255)
+                ACCENT
             };
-            let inactive = if failure {
-                Color::rgb(128, 0, 0)
-            } else {
-                Color::rgb(45, 8, 8)
-            };
+            let inactive = if failure { Color::rgb(128, 0, 0) } else { LINE };
 
             let x = (window.width() as i32 - 200 * s_i) / 2;
             let mut y = (window.height() as i32 - 148 * s_i) / 2;
@@ -436,13 +440,7 @@ fn login_window(
                     28 * s_u,
                     if item == 0 { active } else { inactive },
                 );
-                window.rect(
-                    x + 2 * s_i,
-                    y + 2 * s_i,
-                    196 * s_u,
-                    24 * s_u,
-                    Color::rgb(40, 40, 40),
-                );
+                window.rect(x + 2 * s_i, y + 2 * s_i, 196 * s_u, 24 * s_u, FIELD);
                 let mut string = username.to_string();
                 if item == 0 {
                     string.push('|');
@@ -466,13 +464,7 @@ fn login_window(
                     28 * s_u,
                     if item == 1 { active } else { inactive },
                 );
-                window.rect(
-                    x + 2 * s_i,
-                    y + 2 * s_i,
-                    196 * s_u,
-                    24 * s_u,
-                    Color::rgb(40, 40, 40),
-                );
+                window.rect(x + 2 * s_i, y + 2 * s_i, 196 * s_u, 24 * s_u, FIELD);
                 let mut string = String::new();
                 for _c in password.chars() {
                     string.push('•');
@@ -492,14 +484,8 @@ fn login_window(
 
             // --- Login Button ---
             {
-                window.rect(x, y, 200 * s_u, 28 * s_u, Color::rgb(45, 8, 8));
-                window.rect(
-                    x + 2 * s_i,
-                    y + 2 * s_i,
-                    196 * s_u,
-                    24 * s_u,
-                    Color::rgb(120, 12, 12),
-                );
+                window.rect(x, y, 200 * s_u, 28 * s_u, LINE);
+                window.rect(x + 2 * s_i, y + 2 * s_i, 196 * s_u, 24 * s_u, ACCENT);
                 let btn_label = match mode {
                     LoginMode::Login => "Login",
                     LoginMode::SetNew => "Set password",
@@ -510,7 +496,7 @@ fn login_window(
                     &mut window,
                     x + (200 * s_i - text.width() as i32) / 2,
                     y + 6 * s_i,
-                    Color::rgb(255, 255, 255),
+                    ON_ACCENT,
                 );
             }
 

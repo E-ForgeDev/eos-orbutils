@@ -14,7 +14,7 @@ use crate::package::Package;
 pub static SCALE: AtomicIsize = AtomicIsize::new(1);
 
 pub fn chooser_width() -> u32 {
-    200 * SCALE.load(Ordering::Relaxed) as u32
+    280 * SCALE.load(Ordering::Relaxed) as u32
 }
 
 pub fn font_size() -> i32 {
@@ -27,6 +27,26 @@ pub fn icon_size() -> i32 {
 
 pub fn icon_small_size() -> i32 {
     32 * SCALE.load(Ordering::Relaxed) as i32
+}
+
+/// Height of the bar along the top edge. Together with `dock_reserve` this is what
+/// orbital keeps free when it maximizes or tiles a window (`get_window_rect_from_screen_rect`).
+pub fn top_bar_height() -> i32 {
+    32 * SCALE.load(Ordering::Relaxed) as i32
+}
+
+/// Inner margin of the dock, and the gap between two of its icons.
+pub fn dock_pad() -> i32 {
+    8 * SCALE.load(Ordering::Relaxed) as i32
+}
+
+pub fn dock_height() -> i32 {
+    icon_size() + 2 * dock_pad()
+}
+
+/// Space the dock takes from the bottom edge, with the margins around it.
+pub fn dock_reserve() -> i32 {
+    dock_height() + 2 * dock_pad()
 }
 
 #[cfg(target_os = "redox")]
@@ -194,6 +214,10 @@ pub fn get_packages() -> Vec<Package> {
                     let Ok(id) = dir_entry.file_name().into_string() else {
                         continue;
                     };
+                    // `mimeapps.list` lives here too and is not an application.
+                    if !id.ends_with(".desktop") {
+                        continue;
+                    }
                     if let Some(package) = Package::from_desktop_entry(id, &dir_entry.path()) {
                         packages.push(package);
                     }
