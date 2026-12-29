@@ -58,6 +58,10 @@ impl Icon {
         }
     }
 
+    pub fn is_loaded(&self) -> bool {
+        self.image_opt.is_some()
+    }
+
     pub fn image(&mut self) -> &Image {
         if self.image_opt.is_none() {
             log::debug!("loading {:?}", self.source);

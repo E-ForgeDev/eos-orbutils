@@ -1,7 +1,7 @@
 //! `eos-notifyd` — a minimal desktop-notification daemon.
 //!
 //! It polls `/tmp/eos-notify` for a `"title\nbody"` message (written by
-//! `eos-notify`) and shows it as a crimson toast in the top-right corner for a
+//! `eos-notify`) and shows it as a toast in the top-right corner for a
 //! few seconds, then removes the file so it fires once. Started by the launcher
 //! alongside `desktop`/`background`.
 //!
@@ -9,22 +9,23 @@
 //! `notify:` scheme / Unix socket, and a toast blocks new ones while it's up.
 //! Enough for the update daemon to surface "updates available" (R-D03).
 
+#[allow(dead_code)]
+mod theme;
+
 extern crate orbclient;
 extern crate orbfont;
 
 use orbclient::{Color, Renderer, Window, WindowFlag};
 use orbfont::Font;
 use std::{fs, thread, time::Duration};
+use theme::{panel, round_rect, ACCENT, TEXT_COLOR};
 
 const NOTIFY_PATH: &str = "/tmp/eos-notify";
 const TOAST_W: u32 = 340;
 const TOAST_H: u32 = 84;
+/// Clear of the bar along the top edge.
+const TOAST_Y: i32 = 44;
 const SHOW_SECS: u64 = 4;
-
-// E-OS Crimson palette (kept in sync with the launcher's theme).
-const PANEL: Color = Color::rgba(22, 3, 3, 235);
-const TEXT: Color = Color::rgb(0xE7, 0xE7, 0xE7);
-const ACCENT: Color = Color::rgb(0xE5, 0x09, 0x14);
 
 fn main() {
     let font = Font::find(Some("Sans"), None, None).ok();
@@ -49,7 +50,7 @@ fn show_toast(font: Option<&Font>, title: &str, body: &str) {
     let x = screen_w as i32 - TOAST_W as i32 - 16;
     let Some(mut win) = Window::new_flags(
         x,
-        16,
+        TOAST_Y,
         TOAST_W,
         TOAST_H,
         "notification",
@@ -63,12 +64,12 @@ fn show_toast(font: Option<&Font>, title: &str, body: &str) {
     };
 
     win.set(Color::rgba(0, 0, 0, 0));
-    win.rounded_rect(0, 0, TOAST_W, TOAST_H, 10, true, PANEL);
-    win.rect(0, 0, 4, TOAST_H, ACCENT); // crimson accent bar
+    panel(&mut win, (0, 0), (TOAST_W as i32, TOAST_H as i32), 14);
+    round_rect(&mut win, (8, 14), (4, TOAST_H as i32 - 28), 2, ACCENT);
     if let Some(font) = font {
-        font.render(title, 18.0).draw(&mut win, 18, 14, ACCENT);
+        font.render(title, 18.0).draw(&mut win, 22, 14, ACCENT);
         if !body.is_empty() {
-            font.render(body, 14.0).draw(&mut win, 18, 46, TEXT);
+            font.render(body, 14.0).draw(&mut win, 22, 46, TEXT_COLOR);
         }
     }
     win.sync();

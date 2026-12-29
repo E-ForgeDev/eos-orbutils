@@ -1,4 +1,4 @@
-//! E-OS Settings — a native "Crimson" control panel built directly on
+//! E-OS Settings — a native control panel built directly on
 //! orbital/orbclient, with NO libcosmic / fontconfig dependency (so it compiles
 //! on the aarch64 dev host and sidesteps the cosmic-settings host-toolchain gap
 //! and the dead CI). Foundation B (`R-D01`): a panel host that will later carry
@@ -21,16 +21,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use orbclient::{Color, EventOption, Renderer, Window, K_ESC};
 use orbfont::Font;
 
-// Crimson palette (#E50914 on near-black), consistent with theme.rs.
-const BG: Color = Color::rgb(12, 8, 8);
-const SIDEBAR_BG: Color = Color::rgb(20, 12, 12);
-const CRIMSON: Color = Color::rgb(0xE5, 0x09, 0x14);
-const ACTIVE_BG: Color = Color::rgba(0xE5, 0x09, 0x14, 40);
-const TEXT: Color = Color::rgb(0xEC, 0xE7, 0xE5);
-const MUTED: Color = Color::rgb(0x9A, 0x90, 0x8C);
-const DIM: Color = Color::rgb(0x6F, 0x66, 0x63);
-const LINE: Color = Color::rgb(42, 30, 28);
-const GOOD: Color = Color::rgb(0x37, 0xB9, 0x6B);
+const BG: Color = theme::BAR_COLOR;
+const SIDEBAR_BG: Color = Color::rgb(0x30, 0x38, 0x46);
+const TEXT: Color = theme::TEXT_COLOR;
+const MUTED: Color = theme::MUTED;
+const LINE: Color = theme::LINE;
+const ACCENT: Color = theme::ACCENT;
+/// Text on an `ACCENT` background.
+const ON_ACCENT: Color = Color::rgb(0x12, 0x18, 0x1D);
+const GOOD: Color = Color::rgb(0x8F, 0xD3, 0xB4);
 
 const WIN_W: u32 = 780;
 const WIN_H: u32 = 520;
@@ -98,11 +97,11 @@ fn panel_rows(idx: usize) -> Vec<Row> {
                 "System",
                 &os_release("PRETTY_NAME")
                     .or_else(|| os_release("NAME"))
-                    .unwrap_or_else(|| "E-OS Crimson".into()),
+                    .unwrap_or_else(|| "E-OS".into()),
             ),
             Row::kv(
                 "Wersja",
-                &os_release("VERSION").unwrap_or_else(|| "0.1.0 \"Genesis\"".into()),
+                &os_release("VERSION").unwrap_or_else(|| "nieznana".into()),
             ),
             Row::kv("Architektura", std::env::consts::ARCH),
             Row::kv("Host", &read_trim("/etc/hostname").unwrap_or_else(|| "eos".into())),
@@ -177,18 +176,15 @@ fn render(window: &mut Window, font: &Font, active: usize) {
     window.rect(0, 0, SIDEBAR_W as u32, h as u32, SIDEBAR_BG);
     window.rect(SIDEBAR_W, 0, 1, h as u32, LINE);
 
-    // Wordmark: crimson "E" + "-OS Settings".
-    font.render("E", 28.0).draw(window, 20, 16, CRIMSON);
-    font.render("-OS  Settings", 16.0).draw(window, 48, 26, TEXT);
+    font.render("Ustawienia", 20.0).draw(window, 24, 22, TEXT);
 
     // Panel list.
     for (i, name) in PANELS.iter().enumerate() {
         let y = HEADER_H + i as i32 * ROW_H;
         if i == active {
-            window.rect(0, y, SIDEBAR_W as u32, ROW_H as u32, ACTIVE_BG);
-            window.rect(0, y, 3, ROW_H as u32, CRIMSON);
+            theme::round_rect(window, (10, y + 2), (SIDEBAR_W - 20, ROW_H - 4), 10, ACCENT);
         }
-        let color = if i == active { TEXT } else { MUTED };
+        let color = if i == active { ON_ACCENT } else { TEXT };
         font.render(name, 15.0).draw(window, 24, y + 11, color);
     }
 
@@ -211,11 +207,8 @@ fn render(window: &mut Window, font: &Font, active: usize) {
     }
 
     // Footer.
-    font.render(
-        "E-OS Crimson · natywny panel bez libcosmic · R-D01",
-        11.0,
-    )
-    .draw(window, cx, h - 26, DIM);
+    font.render("E-OS · natywny panel ustawień", 11.0)
+        .draw(window, cx, h - 26, MUTED);
 
     window.sync();
 }
