@@ -120,8 +120,7 @@ fn draw_chooser(
 /// Read from `/etc/tz-offset` (a plain integer — E-OS's simple, tz-database-free
 /// form; a distinct path so it never clashes with Debian's zone-*name* file),
 /// falling back to a numeric `TZ` env (`+02:00`, `-0500`, `+2`, `UTC+2`); 0 (UTC)
-/// if unset. A fixed offset has no DST — a named-zone/DST clock waits on a real
-/// tz database (tracked with per-machine identity at install).
+/// if unset. A fixed offset has no DST; it is used only when no zone is set.
 fn tz_offset_secs() -> i64 {
     if let Ok(s) = std::fs::read_to_string("/etc/tz-offset") {
         if let Ok(v) = s.trim().parse::<i64>() {
@@ -173,6 +172,28 @@ fn civil_from_epoch(secs: i64) -> (i64, u32, u32, u32, u32) {
     let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32; // [1, 12]
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     (y, m, d, hour, min)
+}
+
+/// Local `(month, day, hour, minute)` in the zone that `/etc/localtime` links to, summer
+/// time included. The C library holds the zone rules and reads only the link's target, so
+/// the target does not have to exist. `None` when no zone is set.
+fn zone_time(secs: i64) -> Option<(u32, u32, u32, u32)> {
+    std::fs::read_link("/etc/localtime").ok()?;
+    let secs = secs as libc::time_t;
+    // SAFETY: `tm` is plain data, and `localtime_r` only writes to the `tm` it is given.
+    let tm = unsafe {
+        let mut tm: libc::tm = mem::zeroed();
+        if libc::localtime_r(&secs, &mut tm).is_null() {
+            return None;
+        }
+        tm
+    };
+    Some((
+        tm.tm_mon as u32 + 1,
+        tm.tm_mday as u32,
+        tm.tm_hour as u32,
+        tm.tm_min as u32,
+    ))
 }
 
 /// The clock as the top bar shows it, for example `29 grudnia, 03:31`.
@@ -410,9 +431,10 @@ impl Bar {
         let time = libredox::call::clock_gettime(flag::CLOCK_REALTIME)
             .expect("launcher: failed to read time");
 
-        // Shift UTC by the configured offset so the bar reads LOCAL time, then
-        // break the epoch into a civil date (no chrono).
-        let (_, month, day, hour, min) = civil_from_epoch(time.tv_sec + tz_offset_secs());
+        let (month, day, hour, min) = zone_time(time.tv_sec).unwrap_or_else(|| {
+            let (_, month, day, hour, min) = civil_from_epoch(time.tv_sec + tz_offset_secs());
+            (month, day, hour, min)
+        });
         let text = clock_text(month, day, hour, min);
         let changed = text != self.time;
         self.time = text;
