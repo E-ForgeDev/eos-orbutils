@@ -141,6 +141,22 @@ enum LoginMode {
     ConfirmNew,
 }
 
+impl LoginMode {
+    /// The step before this one: from the confirmation to the new password, and from
+    /// the new password to the login form.
+    fn back(self) -> LoginMode {
+        match self {
+            LoginMode::ConfirmNew => LoginMode::SetNew,
+            LoginMode::SetNew | LoginMode::Login => LoginMode::Login,
+        }
+    }
+}
+
+/// Width of the "Back" button and of the gap after it, unscaled. The first-boot steps show
+/// it to the left of the main button.
+const BACK_WIDTH: i32 = 64;
+const BACK_GAP: i32 = 4;
+
 enum Auth {
     Denied,
     Ok,
@@ -214,9 +230,11 @@ fn submit(
     change_user: &mut String,
     item: &mut usize,
     failure: &mut bool,
+    message: &mut String,
     launcher_cmd: &str,
     launcher_args: &[String],
 ) -> Option<(Command, String)> {
+    message.clear();
     match *mode {
         LoginMode::Login => {
             match authenticate(username, password) {
@@ -226,9 +244,10 @@ fn submit(
                     {
                         return Some(cmd);
                     }
-                    *item = 0;
+                    *item = 1;
                     password.clear();
                     *failure = true;
+                    *message = "Wrong username or password.".to_string();
                 }
                 Auth::MustChange => {
                     *change_user = username.clone();
@@ -236,11 +255,16 @@ fn submit(
                     password.clear();
                     *item = 1;
                     *failure = false;
+                    *message = format!(
+                        "Choose at least {} characters, one of them not a letter or a digit.",
+                        eos_credpolicy::MIN_PASSWORD_LEN
+                    );
                 }
                 Auth::Denied => {
-                    *item = 0;
+                    *item = 1;
                     password.clear();
                     *failure = true;
+                    *message = "Wrong username or password.".to_string();
                 }
             }
             None
@@ -251,9 +275,15 @@ fn submit(
             // greeter that made someone type a doomed password twice would be worse still.
             let verdict = eos_credpolicy::PasswordPolicy::from_env()
                 .verdict(&eos_credpolicy::assess_password(password));
-            let (_, accepted) =
-                eos_credpolicy::render_verdict(&verdict, eos_credpolicy::guidance::Lang::Pl);
+            let (lines, accepted) =
+                eos_credpolicy::render_verdict(&verdict, eos_credpolicy::guidance::Lang::En);
             if !accepted {
+                // Say why, and empty the field: a second try used to be added to the first.
+                *message = lines
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| "This password is too weak.".to_string());
+                password.clear();
                 *failure = true;
             } else {
                 *new_pw = password.clone();
@@ -264,12 +294,15 @@ fn submit(
             None
         }
         LoginMode::ConfirmNew => {
-            if *password == *new_pw && set_password(change_user, new_pw).is_ok() {
-                if let Some(cmd) =
-                    login_command(change_user, new_pw, launcher_cmd, launcher_args)
-                {
-                    return Some(cmd);
-                }
+            if *password != *new_pw {
+                *message = "The passwords do not match. Type the new one again.".to_string();
+            } else if let Err(err) = set_password(change_user, new_pw) {
+                error!("failed to set the password: {}", err);
+                *message = "The password could not be saved.".to_string();
+            } else if let Some(cmd) =
+                login_command(change_user, new_pw, launcher_cmd, launcher_args)
+            {
+                return Some(cmd);
             }
             // Mismatch or save failure: restart the password step.
             *mode = LoginMode::SetNew;
@@ -331,6 +364,8 @@ fn login_window(
     };
     let mut password = String::new();
     let mut failure = false;
+    // Shown under the panel; says why a first-boot step was refused.
+    let mut message = String::new();
 
     // E-OS R-602: first-boot password flow state (default accounts must set a pw).
     let mut mode = LoginMode::Login;
@@ -412,6 +447,20 @@ fn login_window(
                 y + 68 * s_i,
                 Color::rgb(255, 255, 255),
             );
+            if !message.is_empty() {
+                let text = font.render(&message, 16.0 * s_f);
+                let (text_w, text_h) = (text.width(), text.height());
+                let text_x = (window.width() as i32 - text_w as i32) / 2;
+                let text_y = y + 176 * s_i;
+                window.rect(
+                    text_x - 8 * s_i,
+                    text_y - 6 * s_i,
+                    text_w + 16 * s_u,
+                    text_h + 12 * s_u,
+                    PANEL,
+                );
+                text.draw(&mut window, text_x, text_y, Color::rgb(255, 255, 255));
+            }
 
             redraw = true;
         }
@@ -484,8 +533,40 @@ fn login_window(
 
             // --- Login Button ---
             {
-                window.rect(x, y, 200 * s_u, 28 * s_u, LINE);
-                window.rect(x + 2 * s_i, y + 2 * s_i, 196 * s_u, 24 * s_u, ACCENT);
+                // The first-boot steps share the row with a "Back" button.
+                let left = if mode == LoginMode::Login {
+                    0
+                } else {
+                    BACK_WIDTH + BACK_GAP
+                };
+                if left > 0 {
+                    let back_w = BACK_WIDTH as u32;
+                    window.rect(x, y, back_w * s_u, 28 * s_u, LINE);
+                    window.rect(
+                        x + 2 * s_i,
+                        y + 2 * s_i,
+                        (back_w - 4) * s_u,
+                        24 * s_u,
+                        FIELD,
+                    );
+                    let text = font.render("Back", 16.0 * s_f);
+                    text.draw(
+                        &mut window,
+                        x + (BACK_WIDTH * s_i - text.width() as i32) / 2,
+                        y + 6 * s_i,
+                        Color::rgb(255, 255, 255),
+                    );
+                }
+                let x = x + left * s_i;
+                let btn_w = 200 - left;
+                window.rect(x, y, btn_w as u32 * s_u, 28 * s_u, LINE);
+                window.rect(
+                    x + 2 * s_i,
+                    y + 2 * s_i,
+                    (btn_w - 4) as u32 * s_u,
+                    24 * s_u,
+                    ACCENT,
+                );
                 let btn_label = match mode {
                     LoginMode::Login => "Login",
                     LoginMode::SetNew => "Set password",
@@ -494,7 +575,7 @@ fn login_window(
                 let text = font.render(&btn_label, 16.0 * s_f);
                 text.draw(
                     &mut window,
-                    x + (200 * s_i - text.width() as i32) / 2,
+                    x + (btn_w * s_i - text.width() as i32) / 2,
                     y + 6 * s_i,
                     ON_ACCENT,
                 );
@@ -670,6 +751,7 @@ fn login_window(
                 }
                 EventOption::Key(key_event) => {
                     if key_event.pressed {
+                        let menu_open = keymap_dropdown_open || power_dropdown_open;
                         if keymap_dropdown_open || power_dropdown_open {
                             match key_event.scancode {
                                 orbclient::K_ENTER | orbclient::K_ESC | orbclient::K_TAB => {
@@ -702,6 +784,7 @@ fn login_window(
                                     &mut change_user,
                                     &mut item,
                                     &mut failure,
+                                    &mut message,
                                     launcher_cmd,
                                     launcher_args,
                                 ) {
@@ -713,6 +796,18 @@ fn login_window(
                                 resize = Some((window.width(), window.height()));
                                 redraw = true;
                             }
+                            // The first Esc only closes an open menu.
+                            orbclient::K_ESC if menu_open => {}
+                            orbclient::K_ESC if mode != LoginMode::Login => {
+                                mode = mode.back();
+                                new_pw.clear();
+                                password.clear();
+                                failure = false;
+                                message.clear();
+
+                                resize = Some((window.width(), window.height()));
+                                redraw = true;
+                            }
                             orbclient::K_ESC => {
                                 item = 0;
                                 username.clear();
@@ -721,6 +816,8 @@ fn login_window(
 
                                 redraw = true;
                             }
+                            // The first-boot steps have one field to type in.
+                            orbclient::K_TAB if mode != LoginMode::Login => {}
                             orbclient::K_TAB => {
                                 if item == 0 {
                                     item = 1;
@@ -824,9 +921,19 @@ fn login_window(
                                 && mouse_y < y + 164 * s_i
                             {
                                 if mouse_y < y + 64 * s_i {
-                                    item = 0;
+                                    if mode == LoginMode::Login {
+                                        item = 0;
+                                    }
                                 } else if mouse_y < y + 128 * s_i {
                                     item = 1;
+                                } else if mode != LoginMode::Login
+                                    && mouse_x < x + (8 + BACK_WIDTH + BACK_GAP) * s_i
+                                {
+                                    mode = mode.back();
+                                    new_pw.clear();
+                                    password.clear();
+                                    failure = false;
+                                    message.clear();
                                 } else if let Some(command) = submit(
                                     &mut username,
                                     &mut password,
@@ -835,6 +942,7 @@ fn login_window(
                                     &mut change_user,
                                     &mut item,
                                     &mut failure,
+                                    &mut message,
                                     launcher_cmd,
                                     launcher_args,
                                 ) {
@@ -1009,5 +1117,17 @@ mod redox {
         let config: LoginConfig = toml::from_str(&config_str).ok()?;
 
         config.user_schemes.get(user).map(|cfg| cfg.schemes.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LoginMode;
+
+    #[test]
+    fn back_goes_one_step_at_a_time() {
+        assert!(LoginMode::ConfirmNew.back() == LoginMode::SetNew);
+        assert!(LoginMode::SetNew.back() == LoginMode::Login);
+        assert!(LoginMode::Login.back() == LoginMode::Login);
     }
 }

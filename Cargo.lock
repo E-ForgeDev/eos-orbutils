@@ -368,7 +368,7 @@ checksum = "48c757948c5ede0e46177b7add2e67155f70e33c07fea8284df6576da70b3719"
 [[package]]
 name = "eos-credpolicy"
 version = "0.1.0"
-source = "git+https://gitlab.com/e-os/eos-userutils.git?rev=fcc3661461a36d8e40c54f940dba2568d7c44f61#fcc3661461a36d8e40c54f940dba2568d7c44f61"
+source = "git+https://gitlab.com/e-os/eos-userutils.git?rev=2a527bef0a118c271fd57df7e38c0c16aa2c0971#2a527bef0a118c271fd57df7e38c0c16aa2c0971"
 
 [[package]]
 name = "equivalent"
