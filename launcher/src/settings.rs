@@ -214,7 +214,7 @@ fn render(window: &mut Window, font: &Font, active: usize) {
 }
 
 fn main() {
-    let mut window = Window::new(120, 80, WIN_W, WIN_H, "E-OS Settings")
+    let mut window = Window::new(120, 80, WIN_W, WIN_H, "Ustawienia")
         .expect("settings: failed to open window");
     let font = Font::find(Some("Sans"), None, None).expect("settings: failed to open font");
 

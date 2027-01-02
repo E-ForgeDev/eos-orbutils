@@ -1,6 +1,6 @@
-name=E-OS Settings
+name=Ustawienia
 binary=/usr/bin/eos-settings
 icon=/ui/icons/apps/eos-settings.png
 category=Settings
-description=Ustawienia E-OS (Crimson)
+description=Ustawienia E-OS
 author=E-OS

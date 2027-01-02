@@ -223,8 +223,14 @@ impl Package {
             package.exec = exec.into();
         }
         if let Some(icon) = section.attr("Icon") {
-            package.icon.source = IconSource::Name(icon.into());
-            package.icon_small.source = IconSource::Name(icon.into());
+            // The specification allows an absolute path in place of a name
+            let source = if icon.starts_with('/') {
+                IconSource::Path(icon.into())
+            } else {
+                IconSource::Name(icon.into())
+            };
+            package.icon.source = source.clone();
+            package.icon_small.source = source;
         }
         Some(package)
     }

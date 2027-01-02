@@ -51,7 +51,7 @@ fn draw_image(window: &mut Window, image: &Image) {
 fn main() {
     let path = match env::args().nth(1) {
         Some(arg) => arg,
-        None => "/usr/share/ui/background.jpg".to_string(),
+        None => "/usr/share/ui/background.png".to_string(),
     };
 
     match Image::from_path(&path) {
@@ -67,7 +67,7 @@ fn main() {
                 -1,
                 max(320, width),
                 max(240, height),
-                &format!("{} - {:.1}% - Viewer", path, scale * 100.0),
+                &format!("{} - {:.1}% - Zdjęcia", path, scale * 100.0),
                 &[WindowFlag::Resizable],
             )
             .unwrap();
@@ -87,7 +87,7 @@ fn main() {
                             image.resize(width, height, orbclient::image::ResizeType::Lanczos3);
                     }
 
-                    window.set_title(&format!("{} - {:.1}% - Viewer", path, scale * 100.0));
+                    window.set_title(&format!("{} - {:.1}% - Zdjęcia", path, scale * 100.0));
 
                     draw_image(&mut window, &scaled_image);
                 }
@@ -111,7 +111,7 @@ fn main() {
                 -1,
                 max(320, msg.len() as u32 * 8),
                 32,
-                &format!("{} - Viewer", path),
+                &format!("{} - Zdjęcia", path),
             )
             .unwrap();
 

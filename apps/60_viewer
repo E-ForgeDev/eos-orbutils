@@ -1,4 +1,4 @@
-name=Viewer
+name=Zdjęcia
 binary=/usr/bin/viewer
 icon=/ui/icons/apps/multimedia-photo-viewer.png
 accept=*.bmp
@@ -8,4 +8,4 @@ accept=*.jpeg
 accept=*.png
 accept=*.webp
 author=Jeremy Soller
-description=Image Viewer for Redox
+description=Przeglądarka obrazów
