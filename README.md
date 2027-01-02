@@ -1,34 +1,37 @@
-# eos-orbutils
+<p align="center"><img src=".github/readme/banner.svg" alt="eos-orbutils: The desktop of E-OS" width="100%"></p>
 
-**E-OS fork of [`redox-os/orbutils`](https://gitlab.redox-os.org/redox-os/orbutils).** Part of the [**E-OS**](https://github.com/Gh0s777tt/E-OS) ecosystem — a hardened, Crimson-branded downstream of [Redox OS](https://www.redox-os.org).
+![fork of: redox-os/orbutils](.github/readme/fork.svg) ![license: MIT, GPL-3.0](.github/readme/license.svg) ![branch: master](.github/readme/branch.svg)
 
-This repository is the **Orbital desktop utilities** (launcher, background, settings, greeter).
+[**E-OS**](https://gitlab.com/E-ForgeDev/e-os) · [**Upstream**](https://gitlab.redox-os.org/redox-os/orbutils) · [**Polski**](README.pl.md)
 
-## E-OS changes vs upstream
+The parts of the Grafit desktop: the login screen, the dock, the top bar, the launcher, settings and notifications.
 
-- The E-OS **Crimson desktop environment** — a floating launcher bar with a diamond-E Start, a desktop icon grid, and an animated smoke/ember background.
-- **`eos-settings`** — a native control panel (orbital/orbclient, no libcosmic) (R-D01).
-- **`orblogin`** greeter enforces the first-boot password change (R-602c).
+## Place in the system
 
-## How it's pinned
+```text
+eos-bootloader → eos-kernel → eos-base → eos-orbital → eos-orbutils
+```
 
-The E-OS build pins this fork in [`recipes/gui/orbutils/recipe.toml`](https://github.com/Gh0s777tt/E-OS/blob/main/recipes/gui/orbutils/recipe.toml):
+## What we changed and why
 
-- branch **`master`** · rev **`3ac6436a0e4a`**
-- up to date with upstream
+| Area | Change | Why |
+|---|---|---|
+| Desktop | A dock and a top bar instead of the bottom bar; a launcher that searches as you type | Programs are quicker to find |
+| Login | The same password rule as in the terminal, clear messages, a way back, a choice of keyboard layout | A typing mistake can be corrected |
+| Clock | Follows the time zone | It shows local time |
+| New parts | `eos-settings` and the notifications `eos-notifyd` | They did not exist upstream |
 
-## Build standalone
+These are the main ones. Everything we added is in the [history of `master`](https://gitlab.com/E-ForgeDev/eos-orbutils/-/commits/master).
 
-This fork is normally built by the E-OS cookbook (`make CI=1 …` in the [main repo](https://github.com/Gh0s777tt/E-OS)). To build it on its own you need the Redox toolchain; see the main repo's [build guide](https://github.com/Gh0s777tt/E-OS/blob/main/docs/building.md).
+## Build
 
-## Hosting
+The main repository builds it as part of the system, from [`recipes/gui/orbutils/recipe.toml`](https://gitlab.com/E-ForgeDev/e-os/-/blob/main/recipes/gui/orbutils/recipe.toml):
 
-**GitLab (source of truth):** https://gitlab.com/e-os/eos-orbutils  
-**GitHub (read-only mirror):** https://github.com/Gh0s777tt/eos-orbutils
-
-## License
-
-MIT (inherited from upstream Redox). The E-OS project as a whole is AGPL-3.0; see the [main repo](https://github.com/Gh0s777tt/E-OS/blob/main/LICENSE).
+```sh
+git clone https://gitlab.com/E-ForgeDev/e-os.git && cd e-os
+bash scripts/eos-build.sh x86_64
+```
 
 ---
-[E-OS main repo](https://github.com/Gh0s777tt/E-OS) · [Docs](https://github.com/Gh0s777tt/E-OS/tree/main/docs) · [Upstream](https://gitlab.redox-os.org/redox-os/orbutils)
+
+[Report a vulnerability](https://gitlab.com/E-ForgeDev/e-os/-/blob/main/SECURITY.md) · MIT and GPL-3.0, as upstream · Developed on GitLab, copied to GitHub
