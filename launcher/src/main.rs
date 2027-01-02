@@ -303,7 +303,7 @@ impl Bar {
         for (category, packages) in category_packages.iter_mut() {
             start_packages.push({
                 let mut package = Package::new();
-                package.name = category.to_string();
+                package.name = category_label(category).to_string();
                 let icon = format!("{}/icons/mimetypes/inode-directory.png", UI_PATH);
                 package.icon.source = IconSource::Path(icon.clone().into());
                 package.icon_small.source = IconSource::Path(icon.into());
@@ -313,7 +313,7 @@ impl Bar {
 
             packages.push({
                 let mut package = Package::new();
-                package.name = "Go back".to_string();
+                package.name = "Wstecz".to_string();
                 let icon = format!("{}/icons/mimetypes/inode-directory.png", UI_PATH);
                 package.icon.source = IconSource::Path(icon.clone().into());
                 package.icon_small.source = IconSource::Path(icon.into());
@@ -324,7 +324,7 @@ impl Bar {
 
         start_packages.push({
             let mut package = Package::new();
-            package.name = "Logout".to_string();
+            package.name = "Wyloguj".to_string();
             let icon = format!("{}/icons/actions/system-log-out.png", UI_PATH);
             package.icon.source = IconSource::Path(icon.clone().into());
             package.icon_small.source = IconSource::Path(icon.into());
@@ -1193,5 +1193,22 @@ mod tests {
     fn short_menus_sit_at_the_bottom_and_long_ones_never_start_above_the_window() {
         assert_eq!(chooser_top(640, 32, 3), 640 - 4 * icon_small_size());
         assert_eq!(chooser_top(100, 32, 30), 0);
+    }
+}
+
+/// The name a menu category is shown under. The category itself stays as the specification
+/// spells it, because packages are matched by it.
+fn category_label(category: &str) -> &str {
+    match category {
+        "Development" => "Programowanie",
+        "Education" => "Edukacja",
+        "Games" => "Gry",
+        "Graphics" => "Grafika",
+        "Network" => "Internet",
+        "Office" => "Biuro",
+        "Science" => "Nauka",
+        "Settings" => "Ustawienia",
+        "Utility" => "Narzędzia",
+        _ => category,
     }
 }
